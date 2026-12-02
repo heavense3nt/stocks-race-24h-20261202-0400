@@ -146,6 +146,7 @@ def decide(state, batch):
                 track.peak = close
             sell_frac = 0
             stop_hit = False
+            tp_level = -1
             if pnl <= -params["stop_bps"]:
                 sell_frac = 10000
                 stop_hit = True
@@ -153,14 +154,21 @@ def decide(state, batch):
                 trigger, frac = params["tps"][track.tp_done]
                 if pnl >= trigger:
                     sell_frac = frac
-                    track.tp_done += 1
+                    tp_level = track.tp_done
             if sell_frac:
                 sell_qty = qty if sell_frac >= 10000 else qty * sell_frac // 10000
-                if sell_qty > 0 and (sell_qty == qty
-                                     or state.value(symbol, sell_qty) >= min_notional):
+                placed = (sell_qty > 0 and (sell_qty == qty
+                          or state.value(symbol, sell_qty) >= min_notional))
+                if placed:
                     orders.append({"side": "sell", "symbol": symbol,
                                    "qty": sell_qty,
                                    "max_slippage_bps": MAX_SLIP_BPS})
+                    # A take-profit level is spent only when its sell
+                    # actually goes out: a level skipped by rounding or by
+                    # the minimum notional is retried on the next bar
+                    # instead of being silently lost.
+                    if tp_level >= 0:
+                        track.tp_done = tp_level + 1
                 if sell_frac >= 10000:
                     track.last_exit = state.seq
                     if stop_hit:
